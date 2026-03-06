@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>LaLaLa出版社 V30 (Ultra-Full)</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        body { background-color: #111; color: #eee; font-family: "MS Mincho", serif; display: flex; height: 100vh; margin: 0; overflow: hidden; }
+        .editor-side { width: 40%; padding: 20px; background: #1a1a1a; border-right: 2px solid #333; overflow-y: auto; display: flex; flex-direction: column; box-sizing: border-box; }
+        .preview-side { width: 60%; background: #222; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        label { font-size: 11px; color: #27ae60; font-weight: bold; margin: 10px 0 5px 0; display: block; }
+        input, textarea { background: #000; color: #fff; border: 1px solid #444; padding: 12px; border-radius: 8px; font-size: 15px; width: 100%; box-sizing: border-box; }
+        .btn-export { background: #27ae60; color: white; padding: 18px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; margin-top: 10px; font-size: 16px; box-shadow: 0 4px #1e8449; }
+        
+        /* 【革命的修正】スマホ枠と画像全画面表示 */
+        .phone-frame { width: 320px; height: 569px; background: #fff; border: 12px solid #333; border-radius: 40px; position: relative; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.8); }
+        #book-viewport { width: 100%; height: 100%; display: flex; flex-direction: row-reverse; transition: transform 0.3s ease-out; }
+        .page { width: 320px; height: 100%; flex-shrink: 0; box-sizing: border-box; writing-mode: vertical-rl; text-orientation: upright; color: #000; font-size: 18px; line-height: 2.0; padding: 20px; }
+        
+        /* 1枚目：表紙（画像ドカン、文字被りなし） */
+        .cover-page { padding: 0 !important; display: flex; flex-direction: column; align-items: center; background: #fff; }
+        .p-title-area { height: 120px; width: 100%; display: flex; justify-content: center; align-items: center; padding: 20px; box-sizing: border-box; }
+        .p-title { font-size: 1.5em; font-weight: bold; text-align: center; writing-mode: vertical-rl; }
+        
+        /* ここが16:9をスマホ幅いっぱいに広げる心臓部 */
+        .p-img-area { width: 320px; height: 180px; background: #000; overflow: hidden; display: flex; align-items: center; flex-shrink: 0; }
+        #p-img { width: 100%; height: auto; object-fit: cover; display: none; }
+        
+        .p-intro-area { flex-grow: 1; padding: 20px; font-size: 0.9em; line-height: 1.6; color: #444; border-top: 1px solid #eee; overflow: hidden; }
+
+        .nav-btns { margin-top: 25px; display: flex; gap: 30px; }
+        .nav-btn { background: #27ae60; color: #fff; padding: 12px 25px; border: none; border-radius: 50px; cursor: pointer; font-weight: bold; box-shadow: 0 4px #1e8449; }
+        .toc-link { color: #2980b9; text-decoration: underline; margin-left: 1.5em; cursor: pointer; display: block; font-size: 0.8em; line-height: 3.0; }
+    </style>
+</head>
+<body>
+<div class="editor-side">
+    <h2 style="color:#27ae60; margin: 0 0 10px 0;">Kindle Master V30</h2>
+    <label>▼ １．16:9 写真を選択（前面いっぱいに広がります）</label>
+    <input type="file" id="image-input" accept="image/*" onchange="previewImage(this)">
+    <button class="btn-export" onclick="alert('表紙・あらすじ・目次・本文を統合して射出します。')">【完全版Word出力】</button>
+    <label>▼ ２．タイトル（縦書きエリアに配置）</label>
+    <input type="text" id="title-input" placeholder="例：逆転のラスト・ダイヤモンド" oninput="update()">
+    <label>▼ ３．あらすじ（写真のすぐ下に配置）</label>
+    <textarea id="intro-input" style="height:80px;" oninput="update()"></textarea>
+    <label>▼ ４．本文（一文字の隙間もないスキャン適用）</label>
+    <textarea id="body-input" style="flex:1;" oninput="update()"></textarea>
+</div>
+
+<div class="preview-side">
+    <div class="phone-frame">
+        <div id="book-viewport">
+            <div class="page cover-page">
+                <div class="p-title-area"><div id="p-title" class="p-title"></div></div>
+                <div class="p-img-area"><img id="p-img"></div>
+                <div id="p-intro" class="p-intro-area"></div>
+            </div>
+            <div class="page" style="background:#fdfdfd; padding:40px 20px;">
+                <div style="border-bottom:2px solid #333; font-weight:bold; margin-bottom:1em;">目次</div>
+                <div id="p-toc"></div>
+            </div>
+            <div class="page" id="page-3" style="padding:40px 20px;">
+                <div id="p-body" style="white-space: pre-wrap;"></div>
+            </div>
+        </div>
+    </div>
+    <div class="nav-btns">
+        <button class="nav-btn" onclick="movePage(1)">◀ 前へ</button>
+        <button class="nav-btn" onclick="movePage(-1)">次へ ▶</button>
+    </div>
+</div>
+
+<script>
+    let currentIdx = 0;
+    function movePage(dir) {
+        currentIdx += dir;
+        if(currentIdx < 0) currentIdx = 0;
+        if(currentIdx > 2) currentIdx = 2;
+        document.getElementById('book-viewport').style.transform = `translateX(${currentIdx * 320}px)`;
+    }
+
+    function previewImage(input) {
+        const reader = new FileReader();
+        reader.onload = e => {
+            const img = document.getElementById('p-img');
+            img.src = e.target.result;
+            img.style.display = 'block';
+            update();
+        };
+        reader.readAsDataURL(input.files[0]);
+    }
+
+    function jumpToBody() { movePage(-2); }
+
+    function update() {
+        document.getElementById('p-title').innerText = document.getElementById('title-input').value;
+        document.getElementById('p-intro').innerText = document.getElementById('intro-input').value;
+        const lines = document.getElementById('body-input').value.split('\n');
+        let tocHtml = ""; let cleanBody = "";
+
+        lines.forEach(l => {
+            if (l.match(/^(第.{1,3}話|第.{1,3}章|一、|二、|三、|【.*】)/)) {
+                tocHtml += `<div class="toc-link" onclick="jumpToBody()">・${l}</div>`;
+                cleanBody += `\n<b style="font-size:1.1em;">${l}</b>\n`;
+            } else {
+                let line = l.replace(/([、。])\s+/g, '$1'); // 空白排除 [cite: 2026-01-19]
+                if (line.length > 0 && !/^[ 　「『（]/.test(line)) line = "　" + line;
+                cleanBody += line + "\n";
+            }
+        });
+        document.getElementById('p-toc').innerHTML = tocHtml;
+        document.getElementById('p-body').innerText = cleanBody.replace(/…/g, "……");
+    }
+</script>
+</body>
+</html>
